@@ -1,0 +1,91 @@
+@cityName = Brisbane
+
+### ===========================
+### 1. Record Struct Endpoints
+### ===========================
+
+### Compare two Person record structs (value-type equality)
+GET {{baseUrl}}/persons/compare
+
+### Create a new Person
+POST {{baseUrl}}/persons
+Content-Type: application/json
+
+{
+  "name": "Erwin",
+  "age": 31
+}
+
+### ===========================
+### 2. CancellationToken Endpoints
+### ===========================
+
+### Long-running task (10 steps, 1s each) — cancel from client to see partial results
+GET {{baseUrl}}/tasks/long-running
+
+### Task with a 3-second server-side timeout (will cancel after 3 steps)
+GET {{baseUrl}}/tasks/with-timeout/3
+
+### Task with a 15-second timeout (will complete all 10 steps)
+GET {{baseUrl}}/tasks/with-timeout/15
+
+### ===========================
+### 3. Primary Constructor Endpoints
+### ===========================
+
+### Create an order with a discount (primary constructor + validation)
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "id": 1,
+  "product": "Mechanical Keyboard",
+  "quantity": 2,
+  "discountPercentage": 15
+}
+
+### Create an order without discount
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "id": 2,
+  "product": "Monitor",
+  "quantity": 1,
+  "discountPercentage": null
+}
+
+### Calculate a valid discount
+GET {{baseUrl}}/orders/discount/25
+
+### Calculate an invalid discount (returns 400)
+GET {{baseUrl}}/orders/discount/150
+
+### ===========================
+### 4. AppSettings Endpoints
+### ===========================
+
+### Get application settings (shows environment override)
+GET {{baseUrl}}/config/appsettings
+
+### Get database settings
+GET {{baseUrl}}/config/database
+
+### Get notification settings (nested section binding)
+GET {{baseUrl}}/config/notifications
+
+### ===========================
+### 5. Yield & Iterator Endpoints
+### ===========================
+
+### Get multiples of 10 (yield return, stops at 100 via yield break)
+GET {{baseUrl}}/iterators/multiples/8
+
+### Get multiples with count exceeding yield break threshold
+GET {{baseUrl}}/iterators/multiples/15
+
+### Stream log entries via async IAsyncEnumerable (5 entries, ~200ms each)
+GET {{baseUrl}}/iterators/logs/5
+
+### Stream more log entries
+GET {{baseUrl}}/iterators/logs/10

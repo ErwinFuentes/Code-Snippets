@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="CodeSnippets.csproj" />
+  <Project Path="CodeSnippets.Api\CodeSnippets.Api.csproj" />
+</Solution>
