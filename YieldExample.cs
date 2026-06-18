@@ -50,15 +50,22 @@ public static class YieldExample
         using var cts = new CancellationTokenSource();
         var count = 0;
 
-        await foreach (var entry in GenerateLogEntriesAsync(10, cts.Token))
+        try
         {
-            Console.WriteLine($"  {entry}");
-            count++;
-
-            if (count >= 3)
+            await foreach (var entry in GenerateLogEntriesAsync(10, cts.Token))
             {
-                cts.Cancel();
+                Console.WriteLine($"  {entry}");
+                count++;
+
+                if (count >= 3)
+                {
+                    cts.Cancel();
+                }
             }
+        }
+        catch (OperationCanceledException)
+        {
+            Console.WriteLine("  Streaming cancelled after 3 entries.");
         }
     }
 

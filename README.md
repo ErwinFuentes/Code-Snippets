@@ -105,6 +105,56 @@ Provides a `.http` file with ready-to-use requests for every API endpoint, organ
 
 ---
 
+### 7. Result Pattern — Errors as Data, Not Exceptions
+
+**Console:** `ResultPatternExample.cs`
+**API:** `POST /customers/register`, `GET /customers/loyalty-tier/{age}`
+
+Demonstrates a reusable `Result<T>` type that models success *or* failure as a return value instead of throwing for expected, recoverable outcomes (validation, business rules). Exceptions are reserved for truly exceptional situations.
+
+**What you'll learn:**
+- Building a `Result<T>` with a lightweight `readonly record struct Error`
+- Implicit conversions so callers write `return value;` or `return error;` directly
+- `Match` to force exhaustive handling of both success and failure
+- `Bind` for railway-oriented composition — the first failure short-circuits the chain
+- Translating a `Result` into the right HTTP status code at the API edge (201 vs 400)
+
+---
+
+### 8. Options Pattern — Typed, Validated Configuration
+
+**Console:** `OptionsPatternExample.cs`
+**API:** `GET /config/weather-api`
+
+The idiomatic upgrade over reading raw `IConfiguration["..."]` strings (Example 4). Configuration becomes a strongly-typed object, validated once, and injected wherever it's needed.
+
+**What you'll learn:**
+- Registering options with `AddOptions<T>().Bind(...).ValidateDataAnnotations()`
+- Validating with data-annotation attributes (`[Required]`, `[Range]`, `[Url]`)
+- `ValidateOnStart()` to fail fast at startup (API) vs lazy validation on first access (console)
+- The three consumer interfaces and when to use each:
+  - `IOptions<T>` — singleton, computed once, never reloads
+  - `IOptionsSnapshot<T>` — scoped, recomputed per request
+  - `IOptionsMonitor<T>` — singleton with live reload + change notifications
+- Catching `OptionsValidationException` when bound config is invalid
+
+---
+
+### 9. DI Service Lifetimes — Transient vs Scoped vs Singleton
+
+**Console:** `ServiceLifetimesExample.cs`
+**API:** `GET /di/lifetimes`
+
+Registers the *same* implementation under three lifetimes and compares instance Ids across resolutions and scopes to make the differences visible.
+
+**What you'll learn:**
+- `AddTransient` (new every resolution), `AddScoped` (one per scope/request), `AddSingleton` (one for the app's lifetime)
+- Using marker interfaces to register one class three ways
+- Observing the behavior: Transient differs every time, Scoped is stable within a scope, Singleton is constant everywhere
+- The **captive dependency** bug (a Scoped service resolved from the root provider) and catching it with `ValidateScopes`
+
+---
+
 ## How to Run
 
 ### Console App
@@ -142,5 +192,7 @@ Swashbuckle still works if added manually, but Scalar is the recommended path fo
 
 - **C# / .NET 10.0**
 - **Microsoft.Extensions.Configuration** (console app AppSettings example)
+- **Microsoft.Extensions.DependencyInjection** (DI lifetimes example)
+- **Microsoft.Extensions.Options** + `.DataAnnotations` (Options pattern example)
 - **ASP.NET Core Minimal API** (API project)
 - **Scalar** (interactive API documentation)

@@ -89,3 +89,61 @@ GET {{baseUrl}}/iterators/logs/5
 
 ### Stream more log entries
 GET {{baseUrl}}/iterators/logs/10
+
+### ===========================
+### 6. Result Pattern Endpoints
+### ===========================
+
+### Register a customer (success -> 201 Created)
+POST {{baseUrl}}/customers/register
+Content-Type: application/json
+
+{
+  "email": "erwin@example.com",
+  "age": 31
+}
+
+### Register with an invalid email (failure -> 400 with error code)
+POST {{baseUrl}}/customers/register
+Content-Type: application/json
+
+{
+  "email": "not-an-email",
+  "age": 31
+}
+
+### Register an underage customer (failure -> 400 with error code)
+POST {{baseUrl}}/customers/register
+Content-Type: application/json
+
+{
+  "email": "kid@example.com",
+  "age": 12
+}
+
+### Loyalty tier via Bind chaining (Senior)
+GET {{baseUrl}}/customers/loyalty-tier/70
+
+### Loyalty tier via Bind chaining (Standard)
+GET {{baseUrl}}/customers/loyalty-tier/30
+
+### Loyalty tier with an underage age — chain short-circuits (400)
+GET {{baseUrl}}/customers/loyalty-tier/12
+
+### ===========================
+### 7. Options Pattern Endpoints
+### ===========================
+
+### Get strongly-typed, validated WeatherApi options (IOptions<T>)
+GET {{baseUrl}}/config/weather-api
+
+### ===========================
+### 8. DI Service Lifetimes Endpoints
+### ===========================
+
+### Compare Transient / Scoped / Singleton Ids within one request.
+### Send it twice: Singleton Id stays the same, Scoped/Transient Ids change.
+GET {{baseUrl}}/di/lifetimes
+
+###
+GET {{baseUrl}}/di/lifetimes
