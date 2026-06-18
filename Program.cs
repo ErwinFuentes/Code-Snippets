@@ -20,3 +20,12 @@ AppSettingsExample.Run();
 
 // Yield & Iterator Methods example
 await YieldExample.RunAsync();
+
+// Result Pattern example
+ResultPatternExample.Run();
+
+// Options Pattern example
+OptionsPatternExample.Run();
+
+// DI Service Lifetimes example
+ServiceLifetimesExample.Run();
