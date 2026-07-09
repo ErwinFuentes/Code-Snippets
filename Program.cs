@@ -1,5 +1,6 @@
 ﻿
 using CodeSnippets;
+using CodeSnippets.EfCore;
 
 // Record struct: value-type equality
 var person1 = new Person("Erwin", 31);
@@ -29,3 +30,6 @@ OptionsPatternExample.Run();
 
 // DI Service Lifetimes example
 ServiceLifetimesExample.Run();
+
+// EF Core Features example (SQL Server LocalDB)
+await EfCoreFeaturesExample.RunAsync();
