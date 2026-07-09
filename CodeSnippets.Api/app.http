@@ -147,3 +147,30 @@ GET {{baseUrl}}/di/lifetimes
 
 ###
 GET {{baseUrl}}/di/lifetimes
+
+### ===========================
+### 10. EF Core Features Endpoints (SQL Server LocalDB)
+### ===========================
+### The demo database is seeded on API startup. Run the destructive requests (2 & 4)
+### then POST /documents/reseed to restore the original data.
+
+### FEATURE 1 — Query splitting: load a document + its tags as two separate queries
+GET {{baseUrl}}/documents/1/split
+
+### FEATURE 2 — Bulk update: archive completed documents older than 100 days (single UPDATE)
+POST {{baseUrl}}/documents/archive-older-than/100
+
+### FEATURE 3 — Raw SQL: fetch a document with a row lock via WITH (UPDLOCK, ROWLOCK)
+GET {{baseUrl}}/documents/2/raw
+
+### FEATURE 4 — Bulk delete: purge all failed-indexing documents (single DELETE)
+DELETE {{baseUrl}}/documents/purge-failed
+
+### FEATURE 5 — Global query filter active: soft-deleted rows are hidden
+GET {{baseUrl}}/documents
+
+### FEATURE 5 — IgnoreQueryFilters: soft-deleted rows are included
+GET {{baseUrl}}/documents?includeDeleted=true
+
+### Restore the seeded demo data
+POST {{baseUrl}}/documents/reseed

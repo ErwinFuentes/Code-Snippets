@@ -155,6 +155,24 @@ Registers the *same* implementation under three lifetimes and compares instance 
 
 ---
 
+### 10. EF Core Features — Five Things You Need to Know
+
+**Console:** `EfCore/Document.cs`, `EfCore/DocumentStatusType.cs`, `EfCore/SnippetsDbContext.cs`, `EfCore/EfCoreFeaturesExample.cs`
+**API:** `GET /documents/{id}/split`, `POST /documents/archive-older-than/{days}`, `GET /documents/{id}/raw`, `DELETE /documents/purge-failed`, `GET /documents?includeDeleted=true`, `POST /documents/reseed`
+
+The repo's first database-backed example. It runs against **SQL Server LocalDB** (ships with Visual Studio — no install) using a `Document` domain that mirrors a real-world API. The database is created and seeded automatically on startup, so it just works. Watch the console for the SQL EF generates for each feature.
+
+**What you'll learn:**
+- **Query splitting** (`AsSplitQuery()`) — turn one JOIN with a collection `Include` into separate queries to avoid the cartesian explosion of duplicated parent rows
+- **Bulk updates** (`ExecuteUpdate()`) — a single `UPDATE` for many rows, no entities loaded; bypasses the change tracker, so wrap it in a transaction
+- **Raw SQL** (`FromSql()`) — hand-written SQL returning mapped entities, with safe parameterization, using SQL Server's `WITH (UPDLOCK, ROWLOCK)` hint (the `SELECT ... FOR UPDATE` equivalent)
+- **Bulk deletes** (`ExecuteDelete()`) — a single `DELETE` for many rows, also bypassing the change tracker
+- **Ignoring query filters** (`IgnoreQueryFilters()`) — a global soft-delete filter hides rows automatically; opt back out for admin/cleanup views (use with caution)
+
+> Requires SQL Server LocalDB (`(localdb)\MSSQLLocalDB`). The console and API use separate databases (`CodeSnippets_EfCore` and `CodeSnippets_EfCore_Api`) so they never collide.
+
+---
+
 ## How to Run
 
 ### Console App
@@ -194,5 +212,6 @@ Swashbuckle still works if added manually, but Scalar is the recommended path fo
 - **Microsoft.Extensions.Configuration** (console app AppSettings example)
 - **Microsoft.Extensions.DependencyInjection** (DI lifetimes example)
 - **Microsoft.Extensions.Options** + `.DataAnnotations` (Options pattern example)
+- **Entity Framework Core 9** + **SQL Server LocalDB** (EF Core features example)
 - **ASP.NET Core Minimal API** (API project)
 - **Scalar** (interactive API documentation)

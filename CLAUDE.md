@@ -40,14 +40,36 @@ Each concept has a console file (root) and matching API endpoints (`CodeSnippets
 | 7 | Result pattern (errors as data) | `ResultPatternExample.cs` | `POST /customers/register`, `GET /customers/loyalty-tier/{age}` |
 | 8 | Options pattern (typed/validated config) | `OptionsPatternExample.cs` | `GET /config/weather-api` |
 | 9 | DI service lifetimes | `ServiceLifetimesExample.cs` | `GET /di/lifetimes` |
+| 10 | EF Core features (split query, ExecuteUpdate/Delete, FromSql, IgnoreQueryFilters) | `EfCore/Document.cs`, `EfCore/DocumentStatusType.cs`, `EfCore/SnippetsDbContext.cs`, `EfCore/EfCoreFeaturesExample.cs` | `GET /documents/{id}/split`, `POST /documents/archive-older-than/{days}`, `GET /documents/{id}/raw`, `DELETE /documents/purge-failed`, `GET /documents?includeDeleted=true`, `POST /documents/reseed` |
 
 The console entry point (`Program.cs`) is top-level statements that call each
 `*Example.Run()` / `RunAsync()` in sequence. The API entry point
 (`CodeSnippets.Api/Program.cs`) maps all endpoints and declares its demo types
 (`Person`, `Order`, `OrderRequest`, `Discount`, `Result<T>`, `Error`, `Customer`,
-`WeatherApiOptions`, the `*Operation` lifetime types, …) at the bottom of the file.
+`WeatherApiOptions`, the `*Operation` lifetime types, the EF Core `Document` /
+`DocumentTag` / `DocumentStatusType` / `SnippetsDbContext`, …) at the bottom of the file.
 Because the two projects don't share source, these types are duplicated in
 `CodeSnippets.Api/Program.cs` and the console `*.cs` files — keep them in sync.
+
+## EF Core features example (#10)
+
+Example 10 is the only **database-backed** example. Key facts:
+
+- **Provider:** SQL Server **LocalDB** (`(localdb)\MSSQLLocalDB`) — ships with Visual Studio,
+  no install. The connection string is a `const` on `SnippetsDbContext`. The console and API
+  use **separate databases** (`CodeSnippets_EfCore` / `CodeSnippets_EfCore_Api`) so they don't collide.
+- **Schema/data:** created and seeded automatically via `EnsureDeleted()` + `EnsureCreated()`
+  in `SnippetsDbContext.ResetAndSeed()` (no EF migrations). The console reseeds each run; the API
+  reseeds on startup and exposes `POST /documents/reseed`.
+- **Domain:** `Document` mirrors the real `FahEvolution.Document.Api` schema (Id/Filename/Extension/
+  UriLocation/Status/CreatedAt/UpdatedAt, `Status` persisted as a string via `EnumToStringConverter`),
+  plus a `DocumentTag` child collection (for split query) and an `IsDeleted` flag (for the global query filter).
+- **The five features:** `AsSplitQuery`, `ExecuteUpdate`, `FromSql` (with the SQL Server
+  `WITH (UPDLOCK, ROWLOCK)` hint), `ExecuteDelete`, and `IgnoreQueryFilters` (a global soft-delete filter).
+  A matching query filter is defined on **both** `Document` and `DocumentTag` to keep the required
+  relationship consistent under the filter.
+- **Package:** `Microsoft.EntityFrameworkCore.SqlServer` **9.0.3** in both projects (aligns with the
+  repo's existing `Microsoft.Extensions.*` 9.0.3 pins; avoids the EF 10 → Extensions 10 downgrade conflict).
 
 ## Tech stack
 
@@ -57,6 +79,8 @@ Because the two projects don't share source, these types are duplicated in
   `Microsoft.Extensions.Options.ConfigurationExtensions`,
   `Microsoft.Extensions.Options.DataAnnotations` v9.0.3. (The API gets these from the
   ASP.NET Core shared framework — no explicit `PackageReference` needed there.)
+- EF Core features example: `Microsoft.EntityFrameworkCore.SqlServer` v9.0.3 in **both**
+  projects (against SQL Server LocalDB). See the "EF Core features example (#10)" section below.
 - API: `Microsoft.AspNetCore.OpenApi` (10.0 preview) + **Scalar.AspNetCore** for docs UI.
   - Scalar is used **instead of Swagger/Swashbuckle** — .NET 9+ dropped Swashbuckle from the
     templates; Scalar integrates with `MapOpenApi()` in one line. See README "Why Scalar" section.

@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 
@@ -17,7 +19,18 @@ builder.Services.AddTransient<ITransientOperation, Operation>();
 builder.Services.AddScoped<IScopedOperation, Operation>();
 builder.Services.AddSingleton<ISingletonOperation, Operation>();
 
+// --- EF Core Features: register the DbContext against SQL Server LocalDB ---
+builder.Services.AddDbContext<SnippetsDbContext>(options =>
+    options.UseSqlServer(SnippetsDbContext.LocalDbConnectionString));
+
 var app = builder.Build();
+
+// Seed a fresh demo database on startup so the EF Core endpoints have data to work with.
+// (Destructive endpoints below mutate it; POST /documents/reseed restores this state.)
+using (var scope = app.Services.CreateScope())
+{
+    scope.ServiceProvider.GetRequiredService<SnippetsDbContext>().ResetAndSeed();
+}
 
 if (app.Environment.IsDevelopment())
 {
@@ -278,6 +291,141 @@ app.MapGet("/di/lifetimes", (
 .WithName("CompareServiceLifetimes")
 .WithTags("DI Lifetimes");
 
+// --- 9. EF Core Features: five features demonstrated over HTTP (SQL Server LocalDB) ---
+
+// FEATURE 1: Query splitting. Include(...) with AsSplitQuery() loads the document and
+// its tags as TWO separate queries instead of one JOIN (avoids the cartesian explosion).
+app.MapGet("/documents/{id:long}/split", async (long id, SnippetsDbContext db) =>
+{
+    var document = await db.Documents
+        .Include(d => d.Tags)
+        .AsSplitQuery()
+        .FirstOrDefaultAsync(d => d.Id == id);
+
+    return document is null
+        ? Results.NotFound()
+        : Results.Ok(new
+        {
+            document.Id,
+            document.Filename,
+            document.Extension,
+            Status = document.Status.ToString(),
+            Tags = document.Tags.Select(t => t.Label),
+            Note = "Loaded via AsSplitQuery — one query for the document, one for its tags."
+        });
+})
+.WithName("GetDocumentSplitQuery")
+.WithTags("EF Core Features");
+
+// FEATURE 2: Bulk update. ExecuteUpdate issues a single UPDATE straight to the DB,
+// bypassing the change tracker — wrapped in a transaction for consistency.
+app.MapPost("/documents/archive-older-than/{days:int}", async (int days, SnippetsDbContext db) =>
+{
+    var cutoff = DateTimeOffset.UtcNow.AddDays(-days);
+
+    await using var transaction = await db.Database.BeginTransactionAsync();
+
+    var updated = await db.Documents
+        .Where(d => d.CreatedAt < cutoff && d.Status == DocumentStatusType.IndexingCompleted)
+        .ExecuteUpdateAsync(setters => setters
+            .SetProperty(d => d.Status, DocumentStatusType.Archived)
+            .SetProperty(d => d.UpdatedAt, DateTimeOffset.UtcNow));
+
+    await transaction.CommitAsync();
+
+    return Results.Ok(new
+    {
+        Archived = updated,
+        Note = $"One UPDATE set Status=Archived on completed documents older than {days} days. No entities loaded."
+    });
+})
+.WithName("BulkArchiveDocuments")
+.WithTags("EF Core Features");
+
+// FEATURE 3: Raw SQL. FromSql runs hand-written SQL (with the SQL Server WITH (UPDLOCK,
+// ROWLOCK) row-lock hint — the "SELECT ... FOR UPDATE" equivalent) and returns a mapped,
+// tracked entity. The {id} is parameterized automatically — safe from SQL injection.
+app.MapGet("/documents/{id:long}/raw", async (long id, SnippetsDbContext db) =>
+{
+    await using var transaction = await db.Database.BeginTransactionAsync();
+
+    var document = await db.Documents
+        .FromSql($"SELECT * FROM Documents WITH (UPDLOCK, ROWLOCK) WHERE Id = {id}")
+        .SingleOrDefaultAsync();
+
+    await transaction.CommitAsync();
+
+    return document is null
+        ? Results.NotFound()
+        : Results.Ok(new
+        {
+            document.Id,
+            document.Filename,
+            Status = document.Status.ToString(),
+            Note = "Fetched with raw SQL + a row lock held until the transaction committed."
+        });
+})
+.WithName("GetDocumentRawSql")
+.WithTags("EF Core Features");
+
+// FEATURE 4: Bulk delete. ExecuteDelete issues a single DELETE straight to the DB,
+// bypassing the change tracker. Here it purges documents whose indexing failed.
+app.MapDelete("/documents/purge-failed", async (SnippetsDbContext db) =>
+{
+    var deleted = await db.Documents
+        .Where(d => d.Status == DocumentStatusType.IndexingFailed)
+        .ExecuteDeleteAsync();
+
+    return Results.Ok(new
+    {
+        Deleted = deleted,
+        Note = "One DELETE removed all failed-indexing documents. No entities loaded."
+    });
+})
+.WithName("BulkDeleteFailedDocuments")
+.WithTags("EF Core Features");
+
+// FEATURE 5: Ignoring query filters. A global filter (WHERE IsDeleted = 0) normally hides
+// soft-deleted rows. Pass ?includeDeleted=true to call IgnoreQueryFilters() and see them.
+app.MapGet("/documents", async (bool? includeDeleted, SnippetsDbContext db) =>
+{
+    var query = includeDeleted == true
+        ? db.Documents.IgnoreQueryFilters()
+        : db.Documents;
+
+    var documents = await query
+        .OrderBy(d => d.Id)
+        .Select(d => new
+        {
+            d.Id,
+            d.Filename,
+            Status = d.Status.ToString(),
+            d.IsDeleted
+        })
+        .ToListAsync();
+
+    return Results.Ok(new
+    {
+        IncludeDeleted = includeDeleted == true,
+        Count = documents.Count,
+        Documents = documents,
+        Note = includeDeleted == true
+            ? "IgnoreQueryFilters() — soft-deleted rows are included."
+            : "Global query filter active — soft-deleted rows are hidden."
+    });
+})
+.WithName("ListDocuments")
+.WithTags("EF Core Features");
+
+// Convenience: restore the seeded demo data after the destructive endpoints above.
+app.MapPost("/documents/reseed", (SnippetsDbContext db) =>
+{
+    db.ResetAndSeed();
+    return Results.Ok(new { Note = "Demo database reset to its seeded state." });
+})
+.WithName("ReseedDocuments")
+.WithTags("EF Core Features");
+
 app.Run();
 
 // --- Yield helper methods ---
@@ -419,4 +567,156 @@ public interface ISingletonOperation : IOperation;
 public class Operation : ITransientOperation, IScopedOperation, ISingletonOperation
 {
     public Guid Id { get; } = Guid.NewGuid();
+}
+
+// --- 9. EF Core Features types ---
+// Duplicated from the console project (the two projects don't share source). Mirrors the
+// real FahEvolution.Document.Api Document schema, plus a Tags collection (for query
+// splitting) and an IsDeleted flag (for the global query filter).
+public enum DocumentStatusType
+{
+    Unknown = 0,
+    Created = 1,
+    ContentUploaded = 2,
+    IndexingStarted = 3,
+    IndexingCompleted = 4,
+    IndexingFailed = 5,
+    Archived = 6
+}
+
+public class Document
+{
+    public long Id { get; set; }
+    public string Filename { get; set; } = string.Empty;
+    public string Extension { get; set; } = string.Empty;
+    public string? UriLocation { get; set; }
+    public DocumentStatusType Status { get; set; } = DocumentStatusType.Unknown;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public bool IsDeleted { get; set; }
+    public List<DocumentTag> Tags { get; set; } = [];
+}
+
+public class DocumentTag
+{
+    public long Id { get; set; }
+    public long DocumentId { get; set; }
+    public string Label { get; set; } = string.Empty;
+    public Document Document { get; set; } = null!;
+}
+
+public class SnippetsDbContext : DbContext
+{
+    // A dedicated database keeps the API's demo data isolated from the console project's.
+    public const string LocalDbConnectionString =
+        @"Server=(localdb)\MSSQLLocalDB;Database=CodeSnippets_EfCore_Api;Trusted_Connection=True;TrustServerCertificate=True;";
+
+    public SnippetsDbContext(DbContextOptions<SnippetsDbContext> options) : base(options)
+    {
+    }
+
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentTag> DocumentTags => Set<DocumentTag>();
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        builder.Entity<Document>(entity =>
+        {
+            entity.ToTable("Documents");
+            entity.HasKey(d => d.Id);
+
+            entity.Property(p => p.Filename).HasMaxLength(255).IsRequired();
+            entity.Property(p => p.Extension).HasMaxLength(100).IsRequired();
+            entity.Property(p => p.UriLocation).HasMaxLength(2083);
+            entity.Property(p => p.CreatedAt).IsRequired();
+
+            // Store the enum as its name — like FahEvolution.Document.Api does.
+            entity.Property(p => p.Status)
+                .HasMaxLength(100)
+                .IsRequired()
+                .HasConversion(new EnumToStringConverter<DocumentStatusType>());
+
+            // Global query filter: soft-deleted rows disappear from normal queries (feature 5).
+            entity.HasQueryFilter(d => !d.IsDeleted);
+
+            entity.HasMany(d => d.Tags)
+                .WithOne(t => t.Document)
+                .HasForeignKey(t => t.DocumentId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<DocumentTag>(entity =>
+        {
+            entity.ToTable("DocumentTags");
+            entity.HasKey(t => t.Id);
+            entity.Property(t => t.Label).HasMaxLength(100).IsRequired();
+
+            // Mirror the parent's soft-delete filter so a deleted document's tags are
+            // hidden too (keeps the required relationship consistent under the filter).
+            entity.HasQueryFilter(t => !t.Document.IsDeleted);
+        });
+    }
+
+    // Drops and recreates the database, then inserts a known set of rows.
+    public void ResetAndSeed()
+    {
+        Database.EnsureDeleted();
+        Database.EnsureCreated();
+
+        var now = DateTimeOffset.UtcNow;
+
+        Documents.AddRange(
+            new Document
+            {
+                Filename = "annual-report", Extension = "pdf",
+                UriLocation = "https://blob.example/annual-report.pdf",
+                Status = DocumentStatusType.IndexingCompleted,
+                CreatedAt = now.AddDays(-120),
+                Tags = [new() { Label = "finance" }, new() { Label = "2024" }, new() { Label = "public" }]
+            },
+            new Document
+            {
+                Filename = "invoice-8841", Extension = "pdf",
+                UriLocation = "https://blob.example/invoice-8841.pdf",
+                Status = DocumentStatusType.IndexingCompleted,
+                CreatedAt = now.AddDays(-90),
+                Tags = [new() { Label = "invoice" }, new() { Label = "billing" }]
+            },
+            new Document
+            {
+                Filename = "handbook", Extension = "docx",
+                UriLocation = "https://blob.example/handbook.docx",
+                Status = DocumentStatusType.ContentUploaded,
+                CreatedAt = now.AddDays(-15),
+                Tags = [new() { Label = "hr" }]
+            },
+            new Document
+            {
+                Filename = "scan-corrupt", Extension = "tiff",
+                UriLocation = null,
+                Status = DocumentStatusType.IndexingFailed,
+                CreatedAt = now.AddDays(-200),
+                Tags = [new() { Label = "scan" }]
+            },
+            new Document
+            {
+                Filename = "old-memo", Extension = "txt",
+                UriLocation = "https://blob.example/old-memo.txt",
+                Status = DocumentStatusType.IndexingFailed,
+                CreatedAt = now.AddDays(-300),
+                Tags = []
+            },
+            new Document
+            {
+                // Soft-deleted: hidden by the global query filter unless ignored.
+                Filename = "removed-draft", Extension = "docx",
+                UriLocation = "https://blob.example/removed-draft.docx",
+                Status = DocumentStatusType.Created,
+                CreatedAt = now.AddDays(-10),
+                IsDeleted = true,
+                Tags = [new() { Label = "draft" }]
+            });
+
+        SaveChanges();
+    }
 }
